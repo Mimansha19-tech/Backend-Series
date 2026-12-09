@@ -6,10 +6,11 @@ import dotenv from "dotenv"
 /* import mongoose from "mongoose";
 import { DB_NAME } from "./constants";  */
 import connectDB from "./db/index.js"
+import { app } from "./app.js";
 
 
 dotenv.config({
-    path:'./env'
+    path:'./.env'
 })
 connectDB()
 
@@ -22,8 +23,7 @@ connectDB()
 
         
         app.listen(process.env.PORT || 800, () => {
-            console.log(`Server is running at port :$
-                {process.env.PORT}`);
+            console.log(`Server is running at port :${process.env.PORT || 8000}`);
         })
     })
     .catch((err) => {
@@ -31,7 +31,8 @@ connectDB()
     
 })
 
-
+console.log("Mongo URI exists:", !!process.env.MONGODB_URI);
+console.log("Mongo URI length:", process.env.MONGODB_URI?.length);
 
 /*
 import express from "express"
