@@ -19,8 +19,13 @@ const uploadOnCloudinary = async (localFilePath) => {
             resource_type:"auto"
         })
         // file has been uploaded successfully
-        console.log("file has been uploaded", response.url);
+        //  ye wala sara kaam mongodb and cloud se data delete krke isko comment krna hai console.log("file has been uploaded", response.url);
+        // ye line upar wali line ko comment krke active krna hai fs.unlinkSync(localFilePath)
         return response;
+
+
+
+        
     } catch (error) {
         fs.unlinkSync(localFilePath)  // remove locally saved tempo file as the upoload got failed
         return null
