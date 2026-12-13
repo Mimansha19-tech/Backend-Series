@@ -5,6 +5,21 @@ import { uploadOnCloudinary } from "../utils/cloudinary.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
 
 
+const generateAccessAndRefreshToken = async (userId)=>{
+    try {
+        const user = await User.findById(userId)
+        const accessToken = user.generateAccessAndRefreshToken()
+        const refreshToken = user.generateRefreshToken()
+        
+        user.refreshToken = refreshToken
+        await user.save({ validateBeforeSave: false })
+        return {accessToken,refreshToken}
+        
+    } catch (error) {
+        throw new APIError(500,"Something went wrong while  generating refresh and access token")
+    }
+}
+
 
 const registerUser = asyncHandler(async (req, res) => {
     // res.status(500).json({
@@ -31,25 +46,25 @@ const registerUser = asyncHandler(async (req, res) => {
     console.log("email:", email);
 
     // if (fullName === "") {
-       // throw new apiErrors(400,"full name is required")
+    // throw new apiErrors(400,"full name is required")
     // }
     
 
 
     // checking validation that empty list is not there
     if (
-        [fullName, email, username, password].some((field) =>field?.trim()==="")
+        [fullName, email, username, password].some((field) => field?.trim() === "")
     ) {
-        throw new apiErrors(400,"all fields are required")
+        throw new APIError(400, "all fields are required")
     }
-    const existedUser= await User.findOne({
-        $or:[{username},{email}]
+    const existedUser = await User.findOne({
+        $or: [{ username }, { email }]
     })
 
 
     // checking if user is existing or not
     if (existedUser) {
-        throw new apiErrors(409,"User with email or username already exists")
+        throw new APIError(409, "User with email or username already exists")
     }
 
 
@@ -61,13 +76,13 @@ const registerUser = asyncHandler(async (req, res) => {
     // ye neeche ke code se ptaa chlta hai ki jb koi cheez naa di ho to kaise check krein
     let coverImageLocalPath;
     if (registerUser.files && Array.isArray(registerUser.files.coverImage) && req.files.coverImage.length > 0) {
-        coverImageLocalPath=req.files.coverImage[0].path
+        coverImageLocalPath = req.files.coverImage[0].path
     }
 
 
     // avatar ni mila then error throw
     if (!avatarLocalPath) {
-        throw new apiErrors(400,"Avatar file is required")
+        throw new APIError(400, "Avatar file is required")
     }
 
     // mil gyaa then cloudinary pr throw kro
@@ -75,19 +90,19 @@ const registerUser = asyncHandler(async (req, res) => {
     const coverImage = await uploadOnCloudinary(coverImageLocalPath)
     
     if (!avatar) {
-        throw new apiErrors(400, "Avatar file is required")
+        throw new APIError(400, "Avatar file is required")
     }
 
 
 
     // creating object
-    const user=await User.create({
+    const user = await User.create({
         fullName,
         avatar: avatar.url,
         coverImage: coverImage?.url || "",
         password,
         email,
-        username:username.toLowerCase()
+        username: username.toLowerCase()
     })
 
     // neeche ki cheezein exclude kro
@@ -97,13 +112,88 @@ const registerUser = asyncHandler(async (req, res) => {
 
     // user create ni huaa then error
     if (!createdUser) {
-        throw new apiErrors(500,"Something went wrong while registering user")
+        throw new APIError(500, "Something went wrong while registering user")
     }
 
     return res.status(201).json(
-        new ApiResponse(200,createdUser,"User registered successfully")
+        new ApiResponse(200, createdUser, "User registered successfully")
     )
+})
 
+    const loginUser = asyncHandler(async (req, res) => { 
+        // BTS of login page                           || req body->data 
+        // 1. get input such as username,email and password from the user    || username or email   
+        // 2. generate access token                                          3. find the user
+        // 3. validate access token from the database                        4. password check
+        // 4 check if password matches or not , username,email match          5. access and refresh token
+        // 5. if true then generate refresh token                             6.send cookies
+        // 6. false then either something is wrong forgot password            7. req send
+        // 7. create new password: ask for gmail or phone number
+        // 8. verify with sending otp and ask to input new password
+        const { email, password, username } = req.body
+        if (!username || !email) {
+            throw new APIError(400, "username or password is required")
+        }
+
+
+        const user=await User.findOne({
+            $or:[{username},{email}]
+        })
+        if (!user) {
+            throw new APIError(404,"User doesnt exist ")
+        }
+        const isPasswordValid= await user.isPasswordCorrect(password)
+        if (!isPasswordValid) {
+            throw new APIError(401,"Invalid user credentials")
+        }
+
+
+        await generateAccessAndRefreshToken(user._id)
+
+        const loggedInUser = await User.findById(user._id).select("-password -refreshToken")
+
+        const options = {
+            httpOnly: true,
+            secure:true
+        }
+        return res.status(200).cookie("accessToken", accessToken, options).cookie("refreshToken", refreshToken, options)
+            .json(
+                new ApiResponse(
+                    200,
+                    {
+                        user:loggedInUser,accessToken,refreshToken
+                    },
+                    "User logged in Succesfully"
+            )
+        )
+
+
+        
+        
+
+        
+        
     })
 
-export {registerUser}
+    
+const logoutUser = asyncHandler(async (req, res) => {
+    await User.findByIdAndUpdate(
+        req.user._id,
+        {
+            $set: {
+                refreshToken:undefined
+            }
+        },
+        {
+            new:true
+        }
+    )
+    const options = {
+        httpOnly: true,
+        secure: true
+    }
+    return res.status(200).clearCookie("accessToken", options).clearCookie("refreshToken", options).json(new ApiResponse(200, {},"User logged Out"))
+
+})
+
+export {registerUser,loginUser,logoutUser}
