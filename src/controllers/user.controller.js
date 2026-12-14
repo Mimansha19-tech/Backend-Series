@@ -3,13 +3,14 @@ import { APIError } from "../utils/apiErrors.js";
 import { User } from "../models/user.model.js";
 import { uploadOnCloudinary } from "../utils/cloudinary.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
+import jwt from jasonwebtokens
 
 
 const generateAccessAndRefreshToken = async (userId)=>{
     try {
         const user = await User.findById(userId)
         const accessToken = user.generateAccessAndRefreshToken()
-        const refreshToken = user.generateRefreshToken()
+        const refreshToken = user.generateAccessAndRefreshToken()
         
         user.refreshToken = refreshToken
         await user.save({ validateBeforeSave: false })
@@ -69,13 +70,13 @@ const registerUser = asyncHandler(async (req, res) => {
 
 
     // find local path of avatar 
-    const avatarLocalPath = req.files?.avatar[0]?.path;    // isme req.files console log krke dekho
+    const avatarLocalPath = req.files?.avatar?.[0]?.path;    // isme req.files console log krke dekho
     // isko bs tempo commment kiya hai ye chack krne ko ki agr image path ni hoga then kaise handle krenge  const coverImageLocalPath = req.files?.coverImage[0]?.path;
     
 
     // ye neeche ke code se ptaa chlta hai ki jb koi cheez naa di ho to kaise check krein
     let coverImageLocalPath;
-    if (registerUser.files && Array.isArray(registerUser.files.coverImage) && req.files.coverImage.length > 0) {
+    if (req.files && Array.isArray(req.files.coverImage) && req.files.coverImage.length > 0) {
         coverImageLocalPath = req.files.coverImage[0].path
     }
 
@@ -87,7 +88,7 @@ const registerUser = asyncHandler(async (req, res) => {
 
     // mil gyaa then cloudinary pr throw kro
     const avatar = await uploadOnCloudinary(avatarLocalPath)
-    const coverImage = await uploadOnCloudinary(coverImageLocalPath)
+    const coverImage = coverImageLocalPath ? await uploadOnCloudinary(coverImageLocalPath) : null
     
     if (!avatar) {
         throw new APIError(400, "Avatar file is required")
@@ -131,7 +132,7 @@ const registerUser = asyncHandler(async (req, res) => {
         // 7. create new password: ask for gmail or phone number
         // 8. verify with sending otp and ask to input new password
         const { email, password, username } = req.body
-        if (!username || !email) {
+        if (!(username || email)) {
             throw new APIError(400, "username or password is required")
         }
 
@@ -148,7 +149,7 @@ const registerUser = asyncHandler(async (req, res) => {
         }
 
 
-        await generateAccessAndRefreshToken(user._id)
+        const { accessToken, refreshToken } = await generateAccessAndRefreshToken(user._id)
 
         const loggedInUser = await User.findById(user._id).select("-password -refreshToken")
 
@@ -196,4 +197,49 @@ const logoutUser = asyncHandler(async (req, res) => {
 
 })
 
-export {registerUser,loginUser,logoutUser}
+const refreshAccessToken = asyncHandler(async (req, res) => {
+    const incomingRefreshToken = req.cookies.refreshToken || req.body.refreshToken
+    
+    if (!incomingRefreshToken) {
+        throw new APIError(401, "Unauthorized request")
+    }
+    try {
+        const decodedToken=jwt.verify(
+    
+            // verification
+            incomingRefreshToken,
+            process.env.REFRESH_TOKEN_SECRET
+        )
+        const user = await User.findById(decodedToken?._id)
+        
+        if (!user) {
+            throw new APIError(401, "Invalid Refresh Token")
+        }
+        if (incomingRefreshToken !== user?.refreshToken) {
+            throw new APIError(401, "Refresh token is expired or used")
+        }
+    
+        const options = {
+            httpOnly: true,
+            secure:true
+        }
+    
+        const { accessToken, newRefreshToken }=await generateAccessAndRefreshToken(user_id)
+        return res
+            .status(200)
+            .cookie("accessToken", accessToken, options)
+            .cookie("refreshToken", newRefreshToken, options)
+            .json(
+                new ApiResponse(
+                    200,
+                    { accessToken, newRefreshToken },
+                    "Access token refreshed"
+                )
+            )
+    } catch (error) {
+        throw new APIError(401,error?.message || "Invalid refresh token") 
+    }
+
+})
+
+export { registerUser, loginUser, logoutUser, refreshAccessToken }
